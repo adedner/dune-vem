@@ -711,6 +711,7 @@ namespace Dune
         assert( BaseType::basisSets_.maxOrder() == polOrder+1 );
         BaseType::update(true);
       }
+      virtual ~DivFreeVEMSpace() = default;
 
     protected:
       virtual void setupConstraintRHS(const Std::vector<Std::vector<typename BaseType::ElementSeedType> > &entitySeeds, unsigned int agglomerate,

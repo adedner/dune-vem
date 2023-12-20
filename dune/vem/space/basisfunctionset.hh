@@ -8,6 +8,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <dune/common/classname.hh>
 #include <dune/geometry/referenceelements.hh>
 
 #include <dune/fem/common/fmatrixcol.hh>
@@ -29,6 +30,67 @@ namespace Dune
     // -------------------
 
     // TODO: add template arguments for ValueProjection and JacobianProjection
+    template< class Intersection >
+    struct VEMBasisFunctionHack
+    {
+      inline static const Intersection *intersection_ = nullptr;
+      template<class I>
+      static auto setHost(const I& i, PriorityTag<1>) -> decltype(i.impl().hostIntersection())
+      {
+        typedef VEMBasisFunctionHack<std::remove_const_t<std::remove_reference_t<decltype(i.impl().hostIntersection())>>> HostHack;
+        // std::cout << "setting host intersection: ";
+        /*
+                  << className(&i.impl().hostIntersection()) << " "
+                  << className<HostHack>()
+                  << " " << &i.impl().hostIntersection() << std::endl;
+        HostHack::intersection_ = &i.impl().hostIntersection();
+        */
+        HostHack::set(i.impl().hostIntersection());
+        return i.impl().hostIntersection();
+      }
+      template<class I>
+      static auto setHost(const I& i, PriorityTag<0>)
+      {
+        return intersection_;
+      }
+      template<class I>
+      static auto clearHost(const I& i, PriorityTag<1>) -> decltype(i.impl().hostIntersection())
+      {
+        typedef VEMBasisFunctionHack<std::remove_const_t<std::remove_reference_t<decltype(i.impl().hostIntersection())>>> HostHack;
+        // std::cout << "clear host intersection: ";
+        /*
+                  << className(&i.impl().hostIntersection()) << " "
+                  << className<HostHack>()
+                  << " " << &i.impl().hostIntersection() << std::endl;
+        HostHack::intersection_ = nullptr;
+        */
+        HostHack::clear();
+        return i.impl().hostIntersection();
+      }
+      template<class I>
+      static auto clearHost(const I& i, PriorityTag<0>)
+      {
+        return intersection_;
+      }
+      static void set(Intersection &i)
+      {
+        // std::cout << "setting intersection: " << className(&i) << " " << " " << &i << std::endl;
+        assert(!intersection_);
+        intersection_ = &i;
+        setHost(i, PriorityTag<20>());
+      }
+      static void set(const Intersection &i)
+      {
+        set(const_cast<Intersection&>(i));
+      }
+      static void clear()
+      {
+        // std::cout << "clearing intersection: " << className(intersection_) << " " << " " << intersection_ << std::endl;
+        clearHost(*intersection_, PriorityTag<20>());
+        intersection_ = nullptr;
+      }
+    };
+
     template< class Entity, class ShapeFunctionSet,
               class InterpolationType, class StorageField >
     class VEMBasisFunctionSet
@@ -36,6 +98,7 @@ namespace Dune
       typedef VEMBasisFunctionSet< Entity, ShapeFunctionSet, InterpolationType, StorageField > ThisType;
 
     public:
+      typedef VEMBasisFunctionHack<std::remove_const_t<typename InterpolationType::IntersectionType>> IntersectionHack;
       typedef Entity EntityType;
 
       typedef typename ShapeFunctionSet::FunctionSpaceType FunctionSpaceType;
@@ -107,6 +170,28 @@ namespace Dune
       {
         // needed for plotting for example: assert(0);
         value = RangeType( 0 );
+        if (IntersectionHack::intersection_)
+        {
+          // std::cout << "evaluateX1: " << className(*IntersectionHack::intersection_) << " " << className<IntersectionHack>() << " " << IntersectionHack::intersection_ << " " << " " << Fem::coordinate(x)[0] << " " << Fem::coordinate(x)[1] << std::endl;
+          Std::vector < Dune::DynamicMatrix<DomainFieldType> > localDofVectorMatrix(2);
+          Std::vector<Std::vector<unsigned int>> mask(2,Std::vector<unsigned int>(0));
+          // auto glbx = entity().geometry().global(Fem::coordinate(x));
+          // auto locx = IntersectionHack::intersection_->geometry().local(glbx);
+          auto locx = IntersectionHack::intersection_->geometryInInside().local(Fem::coordinate(x));
+          assert( (entity().geometry().global(Fem::coordinate(x)) - IntersectionHack::intersection_->geometry().global(locx)).two_norm() < 1e-10 );
+          auto normal = IntersectionHack::intersection_->unitOuterNormal(locx);
+          auto edgeSF = (*interpolation_)(*IntersectionHack::intersection_, localDofVectorMatrix, mask);
+          edgeSF.evaluateEach(locx, [&](std::size_t beta, RangeType psi)
+          {
+            if (beta < localDofVectorMatrix[0].size())
+              for (std::size_t s=0; s<mask[0].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+              {
+                std::size_t j = mask[0][s];
+                value.axpy( DomainFieldType(localDofVectorMatrix[0][beta][s]*dofs[ j ]), psi );
+              }
+          });
+          return;
+        }
         shapeFunctionSet_.evaluateEach( x, [ this, &dofs, &value ] ( std::size_t alpha, RangeType phi_alpha ) {
             for( std::size_t j = 0; j < size(); ++j )
               value.axpy( DomainFieldType(valueProjection()[ alpha ][ j ]*dofs[ j ]), phi_alpha );
@@ -133,6 +218,27 @@ namespace Dune
               }
           });
         }
+        else if (IntersectionHack::intersection_)
+        {
+          // std::cout << "intersection1: " << className(*IntersectionHack::intersection_) << std::endl;
+          Std::vector < Dune::DynamicMatrix<DomainFieldType> > localDofVectorMatrix(2);
+          Std::vector<Std::vector<unsigned int>> mask(2,Std::vector<unsigned int>(0));
+          // auto glbx = entity().geometry().global(Fem::coordinate(x));
+          // auto locx = IntersectionHack::intersection_->geometry().local(glbx);
+          auto locx = IntersectionHack::intersection_->geometryInInside().local(Fem::coordinate(x));
+          assert( (entity().geometry().global(Fem::coordinate(x)) - IntersectionHack::intersection_->geometry().global(locx)).two_norm() < 1e-10 );
+          auto normal = IntersectionHack::intersection_->unitOuterNormal(locx);
+          auto edgeSF = (*interpolation_)(*IntersectionHack::intersection_, localDofVectorMatrix, mask);
+          edgeSF.evaluateEach(locx, [&](std::size_t beta, RangeType psi)
+          {
+            if (beta < localDofVectorMatrix[0].size())
+              for (std::size_t s=0; s<mask[0].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+              {
+                std::size_t j = mask[0][s];
+                value.axpy( DomainFieldType(localDofVectorMatrix[0][beta][s]*dofs[ j ]), psi );
+              }
+          });
+        }
         else
         {
           shapeFunctionSet_.evaluateEach( x, [ this, &dofs, &value ] ( std::size_t alpha, RangeType phi_alpha ) {
@@ -145,9 +251,31 @@ namespace Dune
       template< class F, int d, class Values >
       void evaluateAll ( const Dune::FieldVector<F,d> &x, Values &values ) const
       {
-        // needed for plotting for example: assert(0);
         assert( values.size() >= size() );
         std::fill( values.begin(), values.end(), RangeType( 0 ) );
+        // needed for plotting for example: assert(0);
+        if (IntersectionHack::intersection_)
+        {
+          // std::cout << "intersection2X: " << className(*IntersectionHack::intersection_) << " " << Fem::coordinate(x)[0] << " " << Fem::coordinate(x)[1] << std::endl;
+          Std::vector < Dune::DynamicMatrix<DomainFieldType> > localDofVectorMatrix(2);
+          Std::vector<Std::vector<unsigned int>> mask(2,Std::vector<unsigned int>(0));
+          // auto glbx = entity().geometry().global(Fem::coordinate(x));
+          // auto locx = IntersectionHack::intersection_->geometry().local(glbx);
+          auto locx = IntersectionHack::intersection_->geometryInInside().local(Fem::coordinate(x));
+          assert( (entity().geometry().global(Fem::coordinate(x)) - IntersectionHack::intersection_->geometry().global(locx)).two_norm() < 1e-10 );
+          auto normal = IntersectionHack::intersection_->unitOuterNormal(locx);
+          auto edgeSF = (*interpolation_)(*IntersectionHack::intersection_, localDofVectorMatrix, mask);
+          edgeSF.evaluateEach(locx, [&](std::size_t beta, RangeType psi)
+          {
+            if (beta < localDofVectorMatrix[0].size())
+              for (std::size_t s=0; s<mask[0].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+              {
+                std::size_t alpha = mask[0][s];
+                values[alpha].axpy( localDofVectorMatrix[0][beta][s], psi );
+              }
+          });
+          return;
+        }
         shapeFunctionSet_.evaluateEach( x, [ this, &values ] ( std::size_t alpha, RangeType phi_alpha ) {
             for( std::size_t j = 0; j < size(); ++j )
               values[ j ].axpy( valueProjection()[ alpha ][ j ], phi_alpha );
@@ -187,6 +315,27 @@ namespace Dune
               }
           });
         }
+        else if (IntersectionHack::intersection_)
+        {
+          // std::cout << "intersection2: " << className(*IntersectionHack::intersection_) << std::endl;
+          Std::vector < Dune::DynamicMatrix<DomainFieldType> > localDofVectorMatrix(2);
+          Std::vector<Std::vector<unsigned int>> mask(2,Std::vector<unsigned int>(0));
+          // auto glbx = entity().geometry().global(Fem::coordinate(x));
+          // auto locx = IntersectionHack::intersection_->geometry().local(glbx);
+          auto locx = IntersectionHack::intersection_->geometryInInside().local(Fem::coordinate(x));
+          assert( (entity().geometry().global(Fem::coordinate(x)) - IntersectionHack::intersection_->geometry().global(locx)).two_norm() < 1e-10 );
+          auto normal = IntersectionHack::intersection_->unitOuterNormal(locx);
+          auto edgeSF = (*interpolation_)(*IntersectionHack::intersection_, localDofVectorMatrix, mask);
+          edgeSF.evaluateEach(locx, [&](std::size_t beta, RangeType psi)
+          {
+            if (beta < localDofVectorMatrix[0].size())
+              for (std::size_t s=0; s<mask[0].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+              {
+                std::size_t alpha = mask[0][s];
+                values[alpha].axpy( localDofVectorMatrix[0][beta][s], psi );
+              }
+          });
+        }
         else
         {
           // std::cout << "B: using value projection\n";
@@ -208,6 +357,65 @@ namespace Dune
       void jacobianAll ( const Dune::FieldVector<F,d> &x, const DofVector &dofs, JacobianRangeType &jacobian ) const
       {
         jacobian = JacobianRangeType( 0 );
+        if (IntersectionHack::intersection_)
+        {
+          // std::cout << "********** JacobianAllX " << className(*IntersectionHack::intersection_) << " " << className<IntersectionHack>() << " " << IntersectionHack::intersection_ << " " << " " << Fem::coordinate(x)[0] << " " << Fem::coordinate(x)[1] << std::endl;
+          Std::vector< Dune::DynamicMatrix<DomainFieldType> > localDofVectorMatrix(2);
+          Std::vector< Std::vector<unsigned int> > mask(2,Std::vector<unsigned int>(0));
+          // auto glbx = entity().geometry().global(Fem::coordinate(x));
+          // auto locx = IntersectionHack::intersection_->geometry().local(glbx);
+          auto locx = IntersectionHack::intersection_->geometryInInside().local(Fem::coordinate(x));
+          assert( (entity().geometry().global(Fem::coordinate(x)) - IntersectionHack::intersection_->geometry().global(locx)).two_norm() < 1e-10 );
+          DomainType normal = IntersectionHack::intersection_->unitOuterNormal(locx);
+          const auto &jit = IntersectionHack::intersection_->geometry().jacobianInverseTransposed(locx);
+
+          auto edgeSF = (*interpolation_)(*IntersectionHack::intersection_, localDofVectorMatrix, mask);
+
+          // first step: take normal derivative if available
+          if (localDofVectorMatrix[1].size() > 0)
+            edgeSF.evaluateEach(locx, [&](std::size_t beta, RangeType psi)
+            {
+              if (beta < localDofVectorMatrix[1].size())
+              {
+                JacobianRangeType dpsi(0);
+                for (std::size_t r=0;r<dimRange;++r)
+                  dpsi[r].axpy(psi[r],normal);
+                for (std::size_t s=0; s<mask[1].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+                {
+                  std::size_t j = mask[1][s];
+                  jacobian.axpy( DomainFieldType(localDofVectorMatrix[1][beta][s]*dofs[j]), dpsi );
+                }
+              }
+            });
+          else
+            shapeFunctionSet_.jacobianEach( x, [ & ] ( std::size_t alpha, JacobianRangeType dphi_alpha ) {
+                JacobianRangeType dpsi(0);
+                for (std::size_t r=0;r<dimRange;++r)
+                  dpsi[r].axpy(dphi_alpha[r]*normal,normal);
+                for( std::size_t j = 0; j < size(); ++j )
+                  jacobian.axpy( DomainFieldType(jacobianProjection()[ alpha ][ j ]*dofs[ j ]), dpsi );
+              } );
+          // second step: tangential derivatives
+          edgeSF.jacobianEach(locx, [&](std::size_t beta, auto dhatpsi)
+          {
+            if (beta < localDofVectorMatrix[0].size())
+            {
+              // note: edge sfs in reference coordinate so apply scaling 1/|S|
+              JacobianRangeType dpsi;
+              for (std::size_t r=0;r<dimRange;++r)
+              {
+                jit.mv(dhatpsi[r], dpsi[r]);
+                assert( std::abs(dpsi[r]*normal) < 1e-10 );
+              }
+              for (std::size_t s=0; s<mask[0].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+              {
+                std::size_t j = mask[0][s];
+                jacobian.axpy( DomainFieldType(localDofVectorMatrix[0][beta][s]*dofs[ j ]), dpsi );
+              }
+            }
+          });
+          return;
+        }
         shapeFunctionSet_.jacobianEach( x, [ this, &dofs, &jacobian ] ( std::size_t alpha, JacobianRangeType dphi_alpha ) {
             for( std::size_t j = 0; j < size(); ++j )
               jacobian.axpy( DomainFieldType(jacobianProjection()[ alpha ][ j ]*dofs[ j ]), dphi_alpha );
@@ -284,6 +492,66 @@ namespace Dune
       {
         assert( jacobians.size() >= size() );
         std::fill( jacobians.begin(), jacobians.end(), JacobianRangeType( 0 ) );
+        if ( IntersectionHack::intersection_ )
+        {
+          // std::cout << "~~~~~~~~~~~~~~~~~ JacobianAllX " << className(*IntersectionHack::intersection_) << " " << IntersectionHack::intersection_ << " " << Fem::coordinate(x)[0] << " " << Fem::coordinate(x)[1] << std::endl;
+          Std::vector< Dune::DynamicMatrix<DomainFieldType> > localDofVectorMatrix(2);
+          Std::vector< Std::vector<unsigned int> > mask(2,Std::vector<unsigned int>(0));
+          // auto glbx = entity().geometry().global(Fem::coordinate(x));
+          // auto locx = IntersectionHack::intersection_->geometry().local(glbx);
+          auto locx = IntersectionHack::intersection_->geometryInInside().local(Fem::coordinate(x));
+          assert( (entity().geometry().global(Fem::coordinate(x)) - IntersectionHack::intersection_->geometry().global(locx)).two_norm() < 1e-10 );
+          DomainType normal = IntersectionHack::intersection_->unitOuterNormal(locx);
+          const auto &jit = IntersectionHack::intersection_->geometry().jacobianInverseTransposed(locx);
+
+          auto edgeSF = (*interpolation_)(*IntersectionHack::intersection_, localDofVectorMatrix, mask);
+
+          // first step: take normal derivative if available
+          if (localDofVectorMatrix[1].size() > 0)
+            edgeSF.evaluateEach(locx, [&](std::size_t beta, RangeType psi)
+            {
+              if (beta < localDofVectorMatrix[1].size())
+              {
+                JacobianRangeType dpsi(0);
+                for (std::size_t r=0;r<dimRange;++r)
+                  dpsi[r].axpy(psi[r],normal);
+                for (std::size_t s=0; s<mask[1].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+                {
+                  std::size_t alpha = mask[1][s];
+                  jacobians[alpha].axpy( localDofVectorMatrix[1][beta][s], dpsi );
+                }
+              }
+            });
+          else
+            shapeFunctionSet_.jacobianEach( x, [ & ] ( std::size_t alpha, JacobianRangeType dphi_alpha ) {
+                JacobianRangeType dpsi(0);
+                for (std::size_t r=0;r<dimRange;++r)
+                  dpsi[r].axpy(dphi_alpha[r]*normal,normal);
+                for( std::size_t j = 0; j < size(); ++j )
+                  jacobians[ j ].axpy( jacobianProjection()[ alpha ][ j ], dpsi );
+              } );
+          // second step: tangential derivatives
+          edgeSF.jacobianEach(locx, [&](std::size_t beta, auto dhatpsi)
+          {
+            if (beta < localDofVectorMatrix[0].size())
+            {
+              // note: edge sfs in reference coordinate so apply jit - also
+              // transforms to tangential derivative
+              JacobianRangeType dpsi;
+              for (std::size_t r=0;r<dimRange;++r)
+              {
+                jit.mv(dhatpsi[r], dpsi[r]);
+                assert( std::abs(dpsi[r]*normal) < 1e-10 );
+              }
+              for (std::size_t s=0; s<mask[0].size(); ++s) // note that edgePhi is the transposed of the basis transform matrix
+              {
+                std::size_t alpha = mask[0][s];
+                jacobians[alpha].axpy( localDofVectorMatrix[0][beta][s], dpsi );
+              }
+            }
+          });
+          return;
+        }
         shapeFunctionSet_.jacobianEach( x, [ this, &jacobians ] ( std::size_t alpha, JacobianRangeType dphi_alpha ) {
             for( std::size_t j = 0; j < size(); ++j )
               jacobians[ j ].axpy( jacobianProjection()[ alpha ][ j ], dphi_alpha );

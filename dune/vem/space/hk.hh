@@ -626,6 +626,7 @@ namespace Dune
       {
         BaseType::update(true);
       }
+      virtual ~AgglomerationVEMSpace() = default;
 
     protected:
       virtual void setupConstraintRHS(const Std::vector<Std::vector<typename BaseType::ElementSeedType> > &entitySeeds,
@@ -641,7 +642,9 @@ namespace Dune
         static constexpr int blockSize = TraitsType::vectorSpace ? dimRange : 1;
         // const std::size_t numShapeFunctions = BaseType::basisSets_.size(0);
         const std::size_t numDofs = BaseType::blockMapper().numDofs(agglomerate) * blockSize;
+#if not NDEBUG
         const std::size_t numConstraintShapeFunctions = BaseType::basisSets_.constraintSize();
+#endif
         const std::size_t numInnerShapeFunctions = BaseType::basisSets_.innerSize();
         const std::size_t numConstraints = RHSconstraintsMatrix.cols();
         int polOrder = BaseType::order();
@@ -681,7 +684,7 @@ namespace Dune
           const typename BaseType::ElementType &element = BaseType::gridPart().entity(entitySeed);
           const auto geometry = element.geometry();
 
-          const auto &shapeFunctionSet = BaseType::basisSets_.basisFunctionSet(BaseType::agglomeration(), element);
+          // const auto &shapeFunctionSet = BaseType::basisSets_.basisFunctionSet(BaseType::agglomeration(), element);
 
           // compute the boundary terms for the value projection
           for (const auto &intersection : intersections(BaseType::gridPart(), element))
@@ -710,13 +713,13 @@ namespace Dune
             BaseType::interpolation()(intersection, edgeShapeFunctionSet, edgePhiVector, mask);
 
             // now compute int_e Phi^e m_alpha
-            typename BaseType::Quadrature1Type quadrature(BaseType::gridPart(), intersection, 2 * polOrder + 1, BaseType::Quadrature1Type::INSIDE);
+            typename BaseType::Quadrature1Type quadrature(BaseType::gridPart(), intersection, 5 * polOrder, BaseType::Quadrature1Type::INSIDE);
             for (std::size_t qp = 0; qp < quadrature.nop(); ++qp)
             {
               auto x = quadrature.localPoint(qp);
-              auto y = intersection.geometryInInside().global(x);
               const DomainFieldType weight = intersection.geometry().integrationElement(x) * quadrature.weight(qp);
-              auto normal = intersection.unitOuterNormal(x);
+              // auto y = intersection.geometryInInside().global(x);
+              // auto normal = intersection.unitOuterNormal(x);
               edgeShapeFunctionSet.evaluateEach(x, [&](std::size_t beta,
                         typename BaseType::BasisSetsType::EdgeShapeFunctionSetType::RangeType psi)
               {

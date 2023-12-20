@@ -117,6 +117,7 @@ namespace Dune
                                        Traits::LocalBlockIndices::size() : 1;
       static const int dimension = IndexSetType::dimension;
       static const int baseBlockSize = (RangeType::dimension == Traits::dimRange) ? Traits::LocalBlockIndices::size() : 1;
+      typedef VEMBasisFunctionHack<std::remove_const_t<IntersectionType>> IntersectionHack;
     private:
       typedef Dune::Fem::ElementQuadrature<GridPartType,0> InnerQuadratureType;
       typedef Dune::Fem::ElementQuadrature<GridPartType,1> EdgeQuadratureType;
@@ -239,24 +240,30 @@ namespace Dune
         };
         auto edge = [&,this] (int poly,auto intersection,int k,int numDofs)
         { //!TS add nomral derivatives
+          IntersectionHack::set(intersection);
           int kStart = k;
           const auto &edgeBFS = basisSets_.edgeBasisFunctionSet( indexSet_.agglomeration(),
                              intersection, indexSet_.twist(intersection) );
           // int edgeNumber = intersection.indexInInside();
-          EdgeQuadratureType edgeQuad( gridPart(), intersection, 3*polOrder_, EdgeQuadratureType::INSIDE );
-          auto normal = intersection.centerUnitOuterNormal();
+          EdgeQuadratureType edgeQuad( gridPart(), intersection, 5*polOrder_, EdgeQuadratureType::INSIDE );
+          double flipNormal = 1;
           if (intersection.neighbor()) // we need to check the orientation of the normal
             if (indexSet_.index(intersection.inside()) > indexSet_.index(intersection.outside()))
             {
-              normal *= -1;
+              flipNormal = -1;
             }
           for (unsigned int qp=0;qp<edgeQuad.nop();++qp)
           {
             k = kStart;
             auto x = edgeQuad.localPoint(qp);
             auto y = intersection.geometryInInside().global(x);
+            // std::cout << "edge dof: integrationElement()\n";
             double weight = edgeQuad.weight(qp) *
-                            intersection.geometry().integrationElement(x);
+                            intersection.geometry().integrationElement(edgeQuad[qp]);
+            // std::cout << "edge dof: unitOuterNormal()\n";
+            auto normal = intersection.unitOuterNormal(x);
+            if (flipNormal)
+                normal *= -1;
             edgeBFS.evaluateTestEach(x,
                 [&](std::size_t alpha, RangeType phi ) {
                 if (alpha < order2size<1>(0))
@@ -293,11 +300,12 @@ namespace Dune
               }
             );
           }
+          IntersectionHack::clear();
         };
         auto inner = [&] (int poly,int i,int k,int numDofs)
         {
           // ???? assert(numDofs == basisSets_.innerSize());
-          InnerQuadratureType innerQuad( element, 3*polOrder_);
+          InnerQuadratureType innerQuad( element, 5*polOrder_);
           for (std::size_t qp=0;qp<innerQuad.nop();++qp)
           {
             auto y = innerQuad.point(qp);
@@ -346,6 +354,7 @@ namespace Dune
                        Std::vector < Dune::DynamicMatrix<F> > &localDofVectorMatrix,
                        Std::vector<Std::vector<unsigned int>> &mask) const
       {
+        // IntersectionHack::set(intersection);
         for (std::size_t i=0;i<mask.size();++i)
           mask[i].clear();
         const ElementType &element = intersection.inside();
@@ -355,13 +364,13 @@ namespace Dune
         int edgeNumber = intersection.indexInInside();
         const auto &edgeGeo = refElement.template geometry<1>(edgeNumber);
         /**/ // Question: is it correct that the nomral and derivatives are not needed here
-        auto normal = intersection.centerUnitOuterNormal();
         double flipNormal = 1.;
+        auto centerNormal = intersection.centerUnitOuterNormal();
         if (intersection.neighbor()) // we need to check the orientation of the normal
           if (indexSet_.index(intersection.inside()) > indexSet_.index(intersection.outside()))
           {
-            normal *= -1;
             flipNormal = -1;
+            centerNormal *= -1;
           }
 
         /**/
@@ -406,11 +415,14 @@ namespace Dune
         auto edge = [&] (int poly,auto intersection,int k,int numDofs)
         { //!TS add normal derivatives
           EdgeQuadratureType edgeQuad( gridPart(),
-                intersection, 3*polOrder_, EdgeQuadratureType::INSIDE );
+                intersection, 5*polOrder_, EdgeQuadratureType::INSIDE );
           for (unsigned int qp=0;qp<edgeQuad.nop();++qp)
           {
             auto x = edgeQuad.localPoint(qp);
             auto xx = x;
+            auto normal = intersection.unitOuterNormal(x);
+            if (flipNormal)
+                normal *= -1;
             double weight = edgeQuad.weight(qp) *
                             intersection.geometry().integrationElement(x);
             edgeShapeFunctionSet.evaluateEach( x, [ & ] ( std::size_t beta, typename EdgeShapeFunctionSet::RangeType value ) {
@@ -523,8 +535,8 @@ namespace Dune
             {
               for (std::size_t j=0;j<edgeSize(1);++j)
               {
-                localDofVectorMatrix[1][j][i]   = A[j][i/2]*normal[0];
-                localDofVectorMatrix[1][j][i+1] = A[j][i/2]*normal[1];
+                localDofVectorMatrix[1][j][i]   = A[j][i/2]*centerNormal[0];
+                localDofVectorMatrix[1][j][i+1] = A[j][i/2]*centerNormal[1];
               }
             }
             for (;i<mask[1].size();++i)
@@ -567,6 +579,7 @@ namespace Dune
             }
           }
         }
+        // IntersectionHack::clear();
       }
 
       std::size_t edgeSize(int deriv) const
@@ -679,22 +692,26 @@ namespace Dune
         };
         auto edge = [&] (int poly,auto intersection,int k,int numDofs)
         { //!TS edge derivatives
+          IntersectionHack::set(intersection);
           int kStart = k;
           const auto &edgeBFS = basisSets_.edgeBasisFunctionSet( indexSet_.agglomeration(),
                                       intersection, indexSet_.twist(intersection) );
-          auto normal = intersection.centerUnitOuterNormal();
+          int flipNormal = 1;
           if (intersection.neighbor()) // we need to check the orientation of the normal
             if (indexSet_.index(intersection.inside()) > indexSet_.index(intersection.outside()))
             {
-              normal *= -1;
+              flipNormal = -1;
             }
           EdgeQuadratureType edgeQuad( gridPart(),
-                intersection, 3*polOrder_, EdgeQuadratureType::INSIDE );
+                intersection, 5*polOrder_, EdgeQuadratureType::INSIDE );
           for (unsigned int qp=0;qp<edgeQuad.nop();++qp)
           {
             k = kStart;
             auto x = edgeQuad.localPoint(qp);
             auto y = intersection.geometryInInside().global(x);
+            auto normal = intersection.unitOuterNormal(x);
+            if (flipNormal)
+                normal *= -1;
             localFunction.evaluate( y, value );
             double weight = edgeQuad.weight(qp) * intersection.geometry().integrationElement(x);
             if (order2size<1>(1)>0)
@@ -721,12 +738,13 @@ namespace Dune
               }
             );
           }
+          IntersectionHack::clear();
         };
         auto inner = [&] (int poly,int i,int k,int numDofs)
         {
           // ??? assert(numDofs == innerShapeFunctionSet.size());
           //! SubVector has no size: assert(k+numDofs == localDofVector.size());
-          InnerQuadratureType innerQuad( element, 3*polOrder_);
+          InnerQuadratureType innerQuad( element, 5*polOrder_);
           for (unsigned int qp=0;qp<innerQuad.nop();++qp)
           {
             auto y = innerQuad.point(qp);

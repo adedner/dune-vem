@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <dune/fem/common/hybrid.hh>
+#include <dune/fem/io/streams/streams.hh>
 
 #include <dune/fem/quadrature/elementquadrature.hh>
 #include <dune/fem/space/common/commoperations.hh>
@@ -64,6 +65,7 @@ namespace Dune
       typedef typename BasisFunctionSetType::HessianRangeType HessianRangeType;
       typedef typename GridPartType::template Codim<0>::EntityType ElementType;
       typedef typename GridPartType::template Codim<0>::EntitySeedType ElementSeedType;
+      typedef Dune::Fem::DofManager< typename GridPartType::GridType > DofManagerType;
 
       static constexpr int dimDomain = Traits::dimDomain;
       static constexpr size_t blockSize = BaseType::localBlockSize;
@@ -118,21 +120,38 @@ namespace Dune
             typename Traits::ScalarBasisFunctionSetType::JacobianProjection>()),
         hessianProjections_(new Vector<
             typename Traits::ScalarBasisFunctionSetType::HessianProjection>()),
-        stabilizations_(new Vector<Stabilization>())
+        stabilizations_(new Vector<Stabilization>()),
+        dofManager_( DofManagerType::instance( agglom.gridPart().grid() ) )
       {
+        dofManager_.addIndexSet( *this );
         if (basisChoice != 3) // !!!!! get order information from BasisSets
           agglomeration().onbBasis(basisSets_.maxOrder());
         // std::cout << "using " << useThreads_ << " threads\n";
       }
       DefaultAgglomerationVEMSpace(const DefaultAgglomerationVEMSpace&) = delete;
       DefaultAgglomerationVEMSpace& operator=(const DefaultAgglomerationVEMSpace&) = delete;
-      ~DefaultAgglomerationVEMSpace() {}
+      virtual ~DefaultAgglomerationVEMSpace()
+      {
+        dofManager_.removeIndexSet( *this );
+      }
+
+      void resize () { }
+      bool compress () { update(); return true; }
+      void backup () const {}
+      void restore () {}
+      template <class StreamTraits>
+      void write( Dune::Fem::OutStreamInterface< StreamTraits >& out ) const {}
+      template <class StreamTraits>
+      void read( Dune::Fem::InStreamInterface< StreamTraits >& in ) { update(); }
 
       void update(bool first=false)
       {
         ++counter_;
         if (agglomeration().counter()<counter_)
+        {
           agIndexSet_.update();
+          blockMapper_.update();
+        }
 
         // these are the matrices we need to compute
         valueProjections().resize(agglomeration().size());
@@ -259,6 +278,7 @@ namespace Dune
       std::shared_ptr<Vector<typename Traits::ScalarBasisFunctionSetType::JacobianProjection>> jacobianProjections_;
       std::shared_ptr<Vector<typename Traits::ScalarBasisFunctionSetType::HessianProjection>> hessianProjections_;
       std::shared_ptr<Vector<Stabilization>> stabilizations_;
+      DofManagerType& dofManager_;
     };
 
     // Computation of  projections for DefaultAgglomerationVEMSpace
@@ -402,11 +422,12 @@ namespace Dune
 
         HpGrad = 0;
         HpHess = 0;
+        double testVolume = 0;
         for (const ElementSeedType &entitySeed : entitySeeds[agglomerate])
         {
           const ElementType &element = gridPart().entity(entitySeed);
           const auto geometry = element.geometry();
-          Quadrature0Type quadrature(element, 3 * polOrder);
+          Quadrature0Type quadrature(element, 5 * polOrder);
 
           // get the bounding box monomials and apply all dofs to them
           // GENERAL: these are the same as used as test function in 'interpolation'
@@ -419,6 +440,7 @@ namespace Dune
           {
             const DomainFieldType weight =
                     geometry.integrationElement(quadrature.point(qp)) * quadrature.weight(qp);
+            testVolume += weight;
             shapeFunctionSet.evaluateEach(quadrature[qp], [&](std::size_t alpha, RangeType phi)
             {
               shapeFunctionSet.evaluateEach(quadrature[qp], [&](std::size_t beta, RangeType psi)
@@ -463,6 +485,7 @@ namespace Dune
           } // quadrature loop
           // std::cout << "checkpoint mass matrices" << std::endl;
         } // loop over triangles in agglomerate
+        // assert(std::abs(testVolume-H0)<1e-14);
 
         // compute inverse mass matrix
         if (numGradShapeFunctions>0)
@@ -628,6 +651,8 @@ namespace Dune
           auto vemBasisFunction = scalarBasisFunctionSet(element);
 
           // compute the boundary terms for the gradient projection
+          typedef VEMBasisFunctionHack<std::remove_const_t<typename BaseType::IntersectionType>> IntersectionHack;
+          // std::cout << "==============================================\n";
           for (const auto &intersection : intersections(gridPart(), element))
           {
             // ignore edges inside the given polygon
@@ -646,8 +671,8 @@ namespace Dune
             edgePhiVector[0].resize(basisSets_.edgeSize(0), basisSets_.edgeSize(0), 0);
             edgePhiVector[1].resize(basisSets_.edgeSize(1), basisSets_.edgeSize(1), 0);
 
+            IntersectionHack::set(intersection);
             interpolation()(intersection, edgeShapeFunctionSet, edgePhiVector, mask);
-
             auto normal = intersection.centerUnitOuterNormal();
             typename Dune::FieldMatrix<DomainFieldType,dimDomain,dimDomain> factorTN, factorNN;
             DomainType tau = geo.corner(1);
@@ -661,7 +686,7 @@ namespace Dune
                 factorNN[i][j] = 0.5 * (normal[i] * normal[j] + normal[j] * normal[i]);
               }
             // now compute int_e Phi_mask[i] m_alpha
-            Quadrature1Type quadrature(gridPart(), intersection, 3 * polOrder, Quadrature1Type::INSIDE);
+            Quadrature1Type quadrature(gridPart(), intersection, 5 * polOrder, Quadrature1Type::INSIDE);
             for (std::size_t qp = 0; qp < quadrature.nop(); ++qp)
             {
               auto x = quadrature.localPoint(qp);
@@ -701,6 +726,7 @@ namespace Dune
                           R[alpha][s] += weight * phi0Values[s][i] * phi[i][j] * normal[j];
                   }
                   #ifdef NEWGRADPROJECTION
+                  IntersectionHack::clear();
                   {
                     vemBasisFunction.evaluateAll(y, phi0Values);
                     for (std::size_t s=0;s<numDofs;++s)
@@ -708,6 +734,7 @@ namespace Dune
                         for (std::size_t j=0;j<dimDomain;++j)
                           R[alpha][s] -= weight * phi0Values[s][i] * phi[i][j] * normal[j];
                   }
+                  IntersectionHack::set(intersection);
                   #endif
               });
               shapeFunctionSet.hessianEach(y, [&](std::size_t alpha, HessianRangeType phi)
@@ -758,10 +785,12 @@ namespace Dune
               });
             } // quadrature loop
             // store the masks for each edge
+            IntersectionHack::clear();
           } // loop over intersections
+          // std::cout << "==============================================\n";
 
           // Compute element part for the gradient projection
-          Quadrature0Type quadrature(element, 3 * polOrder);
+          Quadrature0Type quadrature(element, 5 * polOrder);
           for (std::size_t qp = 0; qp < quadrature.nop(); ++qp)
           {
             const DomainFieldType weight =
@@ -867,7 +896,7 @@ namespace Dune
           // Compute element part for the hessian projection
           // GENERAL: could use the value projection here by using additional integration by parts
           //          i.e., Pi^0 D^2 m
-          Quadrature0Type quadrature(element, 3 * polOrder);
+          Quadrature0Type quadrature(element, 5 * polOrder);
           for (std::size_t qp = 0; qp < quadrature.nop(); ++qp)
           {
             const DomainFieldType weight = geometry.integrationElement(quadrature.point(qp)) * quadrature.weight(qp);

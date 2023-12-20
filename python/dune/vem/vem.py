@@ -146,6 +146,7 @@ def vemSpace(view, order=1,
              dimRange=None, conforming=True, field="double",
              storage="numpy",
              basisChoice=2, rotatedBB=True,
+             # basisChoice=3, rotatedBB=True,
              edgeInterpolation=False,
              vectorSpace=False, reduced=False,
              basisField="double", computeField="long double",
@@ -921,6 +922,9 @@ def retrieveAgglo_(gv):
 def insertAgglo_(gv, agglo):
     agglomerationStorage_[gv] = agglo
 
+def removeAgglomeration(gv):
+    del agglomerationStorage_[gv]
+
 try:
     import meshio
     def writePolygons(fileBase, domain, fileFormat="vtu"):
@@ -939,7 +943,7 @@ try:
             else:
                 cells[-1] += [p]
         cells = [("polygon", c) for c in cells]
-        meshio.write_points_cells(fileBase+".vtu", points,
+        meshio.write_points_cells(fileBase+"."+fileFormat, points,
                                   cells, file_format=fileFormat)
 except ImportError:
     def writePolygons(fileBase, domain, fileFormat="vtu"):
