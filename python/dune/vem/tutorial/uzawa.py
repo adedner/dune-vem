@@ -78,7 +78,7 @@ class Uzawa:
         self.M    = massOp.linear().as_numpy
         self.Minv = lambda rhs: linalg.spsolve(self.M,rhs)
 
-        if self.mainOp.model.nu > 0:
+        if False: # no mass term self.mainOp.model.nu > 0:
             print("adding outer preconditioner",
                   "using nu=",self.mainOp.model.nu,
                   "and mu=",self.mainOp.model.mu,flush=True)
@@ -98,9 +98,6 @@ class Uzawa:
             self.Pinv = linalg.splu(self.P)
         else:
             self.Pinv = None
-            print("No outer preconditioner",
-                  "with nu=",self.mainOp.model.nu,
-                  "and mu=",self.mainOp.model.mu,flush=True)
 
         self.rhsVelo  = spcU.interpolate(spcU.dimRange*[0], name="vel")
         self.rhsPress = spcP.interpolate(0, name="pres")

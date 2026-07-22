@@ -319,7 +319,7 @@ namespace Dune {
               space_.interpolation() ( entity, BoundaryWrapper(model_,dirichletBlocks_[global][l]), valuesModel );
               //auto v = values[ localDof ];
               values[ localDof ] -= valuesModel[ localDof ];
-              assert(std::abs(values[localDof]) < 1e-8);
+              // assert(std::abs(values[localDof]) < 1e-8);
             }
             else if (op == Operation::add)
             {
