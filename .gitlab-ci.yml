@@ -15,19 +15,18 @@ before_script:
   - duneci-install-module https://gitlab.dune-project.org/extensions/dune-alugrid.git
   - duneci-install-module https://gitlab.dune-project.org/dune-fem/dune-fem.git
 
-debian-11-gcc-10-17:
-  image: registry.dune-project.org/docker/ci/debian:11
+debian-13-gcc-14-23:
+  image: registry.dune-project.org/docker/ci/debian:13
   script:
     - duneci-standard-test
   variables:
-    DUNECI_TOOLCHAIN:  gcc-10-17
+    DUNECI_TOOLCHAIN:  gcc-14-23
   tags: [duneci]
 
-ubuntu-20.04-clang-10-17:
-  image: registry.dune-project.org/docker/ci/ubuntu:20.04
+ubuntu-26.04-clang-21-20:
+  image: registry.dune-project.org/docker/ci/ubuntu:26.04
   script:
     - duneci-standard-test
   variables:
-    # bug in CI clang-10-17 and clang-10-20 are mixed up
-    DUNECI_TOOLCHAIN: clang-10-20
+    DUNECI_TOOLCHAIN: clang-21-20
   tags: [duneci]
