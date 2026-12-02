@@ -103,6 +103,7 @@ namespace Dune
       {
         const auto geometry = entity.geometry();
 
+        // use TemporaryLocalMatrix,LocalContribution,{get,add,set}LocalMatrix
         auto localMatrix = jOp.localMatrix( entity, entity );
 
         const auto &basis = localMatrix.domainBasisFunctionSet();

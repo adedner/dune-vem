@@ -120,7 +120,7 @@ namespace Dune
       void evaluateAll ( const Point &x, const DofVector &dofs, RangeType &value ) const
       {
         value = RangeType( 0 );
-        if constexpr ( Point::QuadratureType::codimension == 1)
+        if constexpr ( false ) // Point::QuadratureType::codimension == 1)
         {
           if (outsideIntersection(x)) // intersection on polygon boundary
           {
@@ -177,11 +177,10 @@ namespace Dune
       {
         assert( values.size() >= size() );
         std::fill( values.begin(), values.end(), RangeType( 0 ) );
-        if constexpr ( Point::QuadratureType::codimension == 1)
+        if constexpr ( false ) // Point::QuadratureType::codimension == 1)
         {
           if (outsideIntersection(x)) // intersection on polygon boundary
           {
-            // return;
             Std::vector < Dune::DynamicMatrix<DomainFieldType> > localDofVectorMatrix(2);
             Std::vector<Std::vector<unsigned int>> mask(2,Std::vector<unsigned int>(0));
             auto edgeSF = (*interpolation_)(x.quadrature().intersection(), localDofVectorMatrix, mask,
@@ -228,7 +227,7 @@ namespace Dune
       {
         jacobian = JacobianRangeType( 0 );
 
-        if constexpr ( Point::QuadratureType::codimension == 1)
+        if constexpr ( false ) // ( Point::QuadratureType::codimension == 1)
         {
           if (outsideIntersection(x)) // intersection on polygon boundary
           {
@@ -313,7 +312,7 @@ namespace Dune
       {
         assert( jacobians.size() >= size() );
         std::fill( jacobians.begin(), jacobians.end(), JacobianRangeType( 0 ) );
-        if constexpr ( Point::QuadratureType::codimension == 1)
+        if constexpr ( false ) // ( Point::QuadratureType::codimension == 1)
         {
           if (outsideIntersection(x)) // intersection on polygon boundary
           {

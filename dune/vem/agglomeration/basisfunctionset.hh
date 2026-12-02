@@ -419,7 +419,7 @@ namespace Dune
       typedef BoundingBoxBasisFunctionSet< GridPart, ScalarShapeFunctionSetType > BBBasisFunctionSetType;
       typedef typename BBBasisFunctionSetType::RangeType RangeType;
       typedef typename BBBasisFunctionSetType::JacobianRangeType JacobianRangeType;
-      typedef typename BBBasisFunctionSetType::DomainFieldType DomainFieldType;
+      // typedef typename BBBasisFunctionSetType::DomainFieldType DomainFieldType;
 
 #if 1 // FemQuads
       typedef Dune::Fem::ElementQuadrature<GridPart,0> Quadrature0Type;
@@ -521,7 +521,7 @@ namespace Dune
             ret += values[i][l]*values[j][l]*weights[l];
             // ret += jacs[i][l][0]*jacs[j][l][0]*weights[l]; // * bbox.volume();
           }
-          return ret; // / bbox.volume();
+          return ret * bbox.volume();
         };
         Std::vector<ComputeField> r(bbox.sizeR());
         std::size_t k = 0;

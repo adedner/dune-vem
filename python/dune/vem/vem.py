@@ -801,12 +801,15 @@ class TrivialAgglomerate:
     def __call__(self, idx):
         return idx
 def trivialAgglomerate(constructor, cubes=False, globalRefine=None, **kwargs):
-    if cubes:
-        grid = aluCubeGrid(constructor, **kwargs)
-    else:
-        grid = aluSimplexGrid(constructor, **kwargs)
+    if not hasattr(constructor, "hierarchicalGrid"):
+        if cubes:
+            grid = aluCubeGrid(constructor, **kwargs)
+        else:
+            grid = aluSimplexGrid(constructor, **kwargs)
         if globalRefine is not None:
             grid.hierarchicalGrid.globalRefine(globalRefine)
+    else:
+        grid = constructor
     agglomerate = TrivialAgglomerate(grid, cubes)
     grid.hierarchicalGrid.agglomerate = agglomerate
     return grid

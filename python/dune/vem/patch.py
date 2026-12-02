@@ -13,6 +13,7 @@ def codeVEM(self, name, targs):
     code = self._code(name,targs)
 
     u = self.trialFunction
+
     ubar = Coefficient(u.ufl_function_space())
     mStab = self.mStab
     if isinstance(mStab,Expr):
@@ -34,7 +35,7 @@ def codeVEM(self, name, targs):
     else:
         dmStab = None
 
-    gStab = self.gStab
+    gStab = self.replaceScalar(self.gStab)
     if isinstance(gStab,Expr):
         if gStab.ufl_shape == (1,):
             gStab = as_vector(u.ufl_shape[0]*[gStab[0]])
